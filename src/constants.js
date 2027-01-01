@@ -1,0 +1,3 @@
+const CANVAS_WIDTH = 1280;
+const CANVAS_HEIGHT = 720;
+const GRID_WIDTH_TILES = 40;
