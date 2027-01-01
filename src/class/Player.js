@@ -5,6 +5,7 @@ const BASE_GRAVITY = 0.00007;
 const TERMINAL_VEL = 0.06;
 const WALLSLIDE_VEL = 0.006;
 const JUMP_VEL = 0.027;
+const WALL_JUMP_VEL = 0.022;
 const GROUND_ACC = 0.0002;
 const AIR_ACC = 0.00015;
 const GROUND_DEC = 0.0002;
@@ -12,6 +13,7 @@ const AIR_DEC = 0.00005;
 const MAX_SPEED = 0.015;
 const JUMP_BUFFER_TIME = 50;
 const COYOTE_TIME = 100;
+const DASH_COOLDOWN = 500;
 
 const ANIM_CLIP_LIST = {
 	idle: {
@@ -84,9 +86,11 @@ export class Player extends GameObject {
 	jumpBufferTimer = 0
 	coyoteTimer = 0
 	invulnerabilityTimer = 0
+	dashCooldownTimer = 0
 
 	isGrounded = false
 	wallContact = 0
+	dashUsed = false
 
 	abilities = {
 		dash: false,
@@ -112,6 +116,7 @@ export class Player extends GameObject {
 		this.coyoteTimer -= deltaTime;
 		this.invulnerabilityTimer -= deltaTime;
 		this.landRecoverTimer -= deltaTime;
+		this.dashCooldownTimer -= deltaTime;
 	}
 
 	updateContacts(world) {
@@ -132,9 +137,9 @@ export class Player extends GameObject {
 		
 	}
 
-	processActions(input) {
+	processActions(input, grid) {
 		// JUMP
-		const jumpRequested = input.hold.jump || this.jumpBufferTimer > 0; // Jump button held, or previous press buffered
+		const jumpRequested = input.press.jump || this.jumpBufferTimer > 0; // Jump button held, or previous press buffered
 		const jumpPossible = this.isGrounded || this.coyoteTimer > 0; // On ground, or coyote time not expired
 
 		if (jumpRequested && jumpPossible) {
@@ -157,9 +162,23 @@ export class Player extends GameObject {
 		}
 
 		// WALL JUMP
-		
+		if (input.press.jump && this.playerState === "SLIDING") {
+			this.playerState = "JUMPING"
+			this.animator.playBaseClip("jump");
+			this.vel[1] = -WALL_JUMP_VEL
+			this.vel[0] += WALL_JUMP_VEL * 10 * -this.moveDir
+		}
 
 		// DASH
+		if (input.press.ability1 && !this.dashUsed && this.moveDir != 0) {
+			this.vel = [0,0];
+			this.moveAxis(grid, 0, 4 * this.moveDir);
+			this.dashUsed = true;
+			this.dashCooldownTimer = DASH_COOLDOWN;
+			this.animator.playBaseClip("idle")
+		}
+
+		if (this.dashCooldownTimer < 0 && this.isGrounded) this.dashUsed = false;
 
 		// SLAM
 
@@ -250,7 +269,7 @@ export class Player extends GameObject {
 		if (this.moveDir !== 0) {
 			this.facingDir[0] = this.moveDir;
 			// Cancel velocity when changing direction
-			if (this.vel[0] !== 0 && Math.sign(this.vel[0]) !== this.moveDir) this.vel[0] = 0;
+			if (this.vel[0] !== 0 && Math.sign(this.vel[0]) !== this.moveDir) this.vel[0] *= 0.8;
 
 			const acceleration = this.isGrounded ? GROUND_ACC : AIR_ACC;
 			this.vel[0] += this.moveDir * acceleration * deltaTime;
@@ -281,7 +300,7 @@ export class Player extends GameObject {
 		if (this.moveDir !== 0) {
 			if (currentClip === "idle") {
 				this.animator.playBaseClip("idle_to_run");
-			} else if (currentClip === "run_to_idle" || this.vel[0] == MAX_S PEED) {
+			} else if (currentClip === "run_to_idle" || this.vel[0] == MAX_SPEED) {
 				this.animator.playBaseClip("run");
 			}
 		} else if (currentClip === "run" || currentClip === "idle_to_run") {
@@ -323,7 +342,7 @@ export class Player extends GameObject {
 	tick(input, world) {
 		this.updateTimers();
 		this.updateContacts(world);
-		this.processActions(input);
+		this.processActions(input, world);
 		this.updateMovementState();
 		this.updatePhysics(input);
 		this.moveAndResolveCollisions(world);
