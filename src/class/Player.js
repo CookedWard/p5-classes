@@ -14,7 +14,7 @@ const MAX_SPEED = 0.015;
 const JUMP_BUFFER_TIME = 50;
 const COYOTE_TIME = 100;
 const DASH_COOLDOWN = 500;
-const slash_COOLDOWN = 400;
+const slash_COOLDOWN = 250;
 
 const ANIM_CLIP_LIST = {
 	idle: {
@@ -140,7 +140,7 @@ export class Player extends GameObject {
 		this.pos = pos;
 		this.atlas = knightAtlas;
 		this.animator = new Animator(knightAtlas, ANIM_CLIP_LIST, 2, 2);
-		this.effectAnimator = new Animator(effectAtlas, EFFECT_CLIP_LIST, 2, 2);
+		this.effectAnimator = new Animator(effectAtlas, EFFECT_CLIP_LIST, 4, 4);
 		this.animator.playBaseClip("idle");
 	}
 
@@ -157,17 +157,17 @@ export class Player extends GameObject {
 				case "UP": 
 					combatManager.registerHitbox(this, {
 						x: 0,
-						y: -1.5,
-						width: 1,
-						height: 1.5,
+						y: -1,
+						width: 1.5,
+						height: 1.2,
 						team: "player",
 					});
 					break;
 				case "SIDE": 
 					combatManager.registerHitbox(this, {
-						x: 1.2*this.facingDir[0],
-						y: 0.3,
-						width: 1.5,
+						x: 1.1*this.facingDir[0],
+						y: 0.4,
+						width: 1.3,
 						height: 1,
 						team: "player",
 					});
@@ -175,9 +175,9 @@ export class Player extends GameObject {
 				case "DOWN": 
 					combatManager.registerHitbox(this, {
 						x: 0,
-						y: 1.5,
-						width: 1,
-						height: 1.5,
+						y: 1.3,
+						width: 1.5,
+						height: 1.2,
 						team: "player",
 					});
 					break;

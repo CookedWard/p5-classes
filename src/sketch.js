@@ -15,7 +15,6 @@ let game;
 async function loadAssets(canvas) {
 	const [
 		font,
-		debugImage,
 		mapTiles,
 		playerAtlasImage,
 		playerEffectAtlasImage,
@@ -25,7 +24,6 @@ async function loadAssets(canvas) {
 		farbackImage,
 	] = await Promise.all([
 		loadFont("../gfx/font/LiberationSans-Regular.ttf"),
-		loadImage("../gfx/test.png"),
 		loadImage("../gfx/tilemap.png"),
 		loadImage("../gfx/knight_atlas.png"),
 		loadImage("../gfx/knight_effect_atlas.png"),
@@ -45,10 +43,9 @@ async function loadAssets(canvas) {
 	}
 
 	return {
-		debugImage,
 		mapTiles,
 		playerAtlas: new Altas(playerAtlasImage, 256, 256),
-		playerEffectAtlas: new Altas(playerEffectAtlasImage, 256, 256),
+		playerEffectAtlas: new Altas(playerEffectAtlasImage, 512, 512),
 		backgroundImages: [frontImage, midImage, backImage, farbackImage],
 	};
 }
@@ -87,13 +84,12 @@ function updateGame() {
 }
 
 function drawGame() {
-	const { background, camera, combatManager, debugObject, grid, player } = game;
+	const { background, camera, combatManager, grid, player } = game;
 
 	background.draw(camera);
 	grid.draw(camera);
-	debugObject.draw(camera);
 	player.draw(camera);
-	combatManager.drawDebug(camera);
+	//combatManager.drawDebug(camera);
 }
 
 window.setup = async function () {
@@ -105,7 +101,6 @@ window.setup = async function () {
 		camera: new GameCamera([0, 0], CANVAS_WIDTH / GRID_WIDTH_TILES),
 		combatManager: new CombatManager(),
 		background: createBackground(assets.backgroundImages),
-		debugObject: new GameObject([2, 2], assets.debugImage, 1, 1),
 		grid: new LevelGrid(160, 40, assets.mapTiles),
 		player: new Player([5, 5], assets.playerAtlas, assets.playerEffectAtlas),
 		input: new PlayerInput(),
