@@ -26,6 +26,9 @@ export class LevelGrid {
 		this.setBoxFill(true, 0, 8, 10, 15);
 		this.setBoxFill(true, 0, 0, 10, 3);
 
+		this.setBoxFill(true, 20, 0, 22, 35);
+		this.setBoxFill(true, 27, 0, 29, 35);
+
 		// this.#tileGrid = Array.from({ length: width }, () =>
 		// 	Array.from({ length: height }, () => random() < 0.5)
 		// );

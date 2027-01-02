@@ -5,7 +5,7 @@ const BASE_GRAVITY = 0.00007;
 const TERMINAL_VEL = 0.06;
 const WALLSLIDE_VEL = 0.006;
 const JUMP_VEL = 0.027;
-const WALL_JUMP_VEL = 0.022;
+const WALL_JUMP_VEL = 0.025;
 const GROUND_ACC = 0.0002;
 const AIR_ACC = 0.00015;
 const GROUND_DEC = 0.0002;
@@ -14,6 +14,7 @@ const MAX_SPEED = 0.015;
 const JUMP_BUFFER_TIME = 50;
 const COYOTE_TIME = 100;
 const DASH_COOLDOWN = 500;
+const slash_COOLDOWN = 400;
 
 const ANIM_CLIP_LIST = {
 	idle: {
@@ -43,7 +44,7 @@ const ANIM_CLIP_LIST = {
 	jump: {
 		animID: 4,
 		frames: [0,1,2,3,4,5],
-		fps: 16,
+		fps: 12,
 		switchOnEnd: "fall",
 	},
 	fall: {
@@ -75,6 +76,24 @@ const ANIM_CLIP_LIST = {
 	},
 };
 
+const EFFECT_CLIP_LIST = {
+	sideslash: {
+		animID: 1,
+		frames: [0,1,2],
+		fps: 10,
+	},
+	upslash: {
+		animID: 2 ,
+		frames: [0,1,2],
+		fps: 10,
+	},
+	downslash: {
+		animID: 0,
+		frames: [0,1,2],
+		fps: 10,
+	},
+};
+
 export class Player extends GameObject {
 	playerState = "GROUNDED"
 	vel = [0,0]
@@ -87,10 +106,23 @@ export class Player extends GameObject {
 	coyoteTimer = 0
 	invulnerabilityTimer = 0
 	dashCooldownTimer = 0
+	wallJumpReducedAccTimer = 0
+	wallJumpNoSlideTimer = 0
+	slashCooldownTimer = 0
+	slashDamageTimer = 0
+
+	slashDir = null
 
 	isGrounded = false
 	wallContact = 0
 	dashUsed = false
+	wallJumpLastSide = 0
+
+	maxHealth = 5
+	health = this.maxHealth
+
+	maxMagic = 6
+	magic = this.maxMagic
 
 	abilities = {
 		dash: false,
@@ -103,12 +135,54 @@ export class Player extends GameObject {
 		healthRegen: false,
 	}
 
-	constructor(pos, atlas) {
+	constructor(pos, knightAtlas, effectAtlas) {
 		super(pos, null, 1, 2);
 		this.pos = pos;
-		this.atlas = atlas;
-		this.animator = new Animator(atlas, ANIM_CLIP_LIST, 2, 2);
+		this.atlas = knightAtlas;
+		this.animator = new Animator(knightAtlas, ANIM_CLIP_LIST, 2, 2);
+		this.effectAnimator = new Animator(effectAtlas, EFFECT_CLIP_LIST, 2, 2);
 		this.animator.playBaseClip("idle");
+	}
+
+	registerCombatBoxes(combatManager) {
+		combatManager.registerHurtbox(this, {
+			x: 0,
+			y: 0,
+			width: this.width,
+			height: this.height,
+			team: "player",
+		});
+		if (this.slashDamageTimer < 0 && this.slashDir != null) {
+			switch (this.slashDir) {
+				case "UP": 
+					combatManager.registerHitbox(this, {
+						x: 0,
+						y: -1.5,
+						width: 1,
+						height: 1.5,
+						team: "player",
+					});
+					break;
+				case "SIDE": 
+					combatManager.registerHitbox(this, {
+						x: 1.2*this.facingDir[0],
+						y: 0.3,
+						width: 1.5,
+						height: 1,
+						team: "player",
+					});
+					break;
+				case "DOWN": 
+					combatManager.registerHitbox(this, {
+						x: 0,
+						y: 1.5,
+						width: 1,
+						height: 1.5,
+						team: "player",
+					});
+					break;
+			}
+		}
 	}
 
 	updateTimers() {
@@ -117,6 +191,10 @@ export class Player extends GameObject {
 		this.invulnerabilityTimer -= deltaTime;
 		this.landRecoverTimer -= deltaTime;
 		this.dashCooldownTimer -= deltaTime;
+		this.wallJumpReducedAccTimer -= deltaTime;
+		this.wallJumpNoSlideTimer -= deltaTime;
+		this.slashCooldownTimer -= deltaTime;
+		this.slashDamageTimer -= deltaTime;
 	}
 
 	updateContacts(world) {
@@ -163,10 +241,20 @@ export class Player extends GameObject {
 
 		// WALL JUMP
 		if (input.press.jump && this.playerState === "SLIDING") {
-			this.playerState = "JUMPING"
+			this.playerState = "JUMPING";
 			this.animator.playBaseClip("jump");
-			this.vel[1] = -WALL_JUMP_VEL
-			this.vel[0] += WALL_JUMP_VEL * 10 * -this.moveDir
+			this.vel[1] = -WALL_JUMP_VEL;
+			this.vel[0] += WALL_JUMP_VEL * -this.moveDir;
+			this.wallJumpReducedAccTimer = 250; // Prevent player from moving back towards the wall quickly
+			this.wallJumpNoSlideTimer = 2000;
+			this.wallJumpLastSide = this.moveDir;
+		}
+
+		// Reset same wall prevention when grounded
+		if (this.isGrounded) {
+			this.wallJumpReducedAccTimer = 0;
+			this.wallJumpNoSlideTimer = 0;
+			this.wallJumpLastSide = 0;
 		}
 
 		// DASH
@@ -175,7 +263,7 @@ export class Player extends GameObject {
 			this.moveAxis(grid, 0, 4 * this.moveDir);
 			this.dashUsed = true;
 			this.dashCooldownTimer = DASH_COOLDOWN;
-			this.animator.playBaseClip("idle")
+			this.animator.playBaseClip("idle");
 		}
 
 		if (this.dashCooldownTimer < 0 && this.isGrounded) this.dashUsed = false;
@@ -187,16 +275,33 @@ export class Player extends GameObject {
 		// BLAST PROJECTILE
 
 		// UPSLASH
+		if (input.press.attack && this.slashCooldownTimer < 0 && this.facingDir[1] === -1) {
+			this.slashCooldownTimer = slash_COOLDOWN;
+			this.slashTimer = 0.2;
+			this.slashDir = "UP";
+			this.animator.playActionClip("upslash");
+			this.effectAnimator.playActionClip("upslash");
+		}
 
 		// SIDESLASH
+		if (input.press.attack && this.slashCooldownTimer < 0 && this.facingDir[1] === 0) {
+			console.log("sideslash");
+			this.slashCooldownTimer = slash_COOLDOWN;
+			this.slashTimer = 0.2;
+			this.slashDir = "SIDE";
+			this.animator.playActionClip("sideslash");
+			this.effectAnimator.playActionClip("sideslash");
+		}
 
 		// DOWNSLASH
+		if (input.press.attack && this.slashCooldownTimer < 0 && this.facingDir[1] === 1 && !this.isGrounded) {
+			this.slashCooldownTimer = slash_COOLDOWN;
+			this.slashTimer = 0.2;
+			this.slashDir = "DOWN";
+			this.animator.playActionClip("downslash");
+			this.effectAnimator.playActionClip("downslash");
+		}
 
-
-
-
-		// TODO: Add wall-jump and other movement ability checks and impulses.
-		// TODO: Route slash and ability inputs to action animations with clear priority rules.
 	}
 
 	moveAxis(grid, axis, distance) {
@@ -250,7 +355,7 @@ export class Player extends GameObject {
 		// Reduce gravity during upward part of jump
 		this.gravityMultiplier = this.playerState === "JUMPING" ? 0.6 : 1;
 		let maxFallSpeed = TERMINAL_VEL;
-		if (this.wallContact != 0 && this.wallContact === this.moveDir && this.vel[1] > 0) {
+		if (this.wallContact != 0 && this.wallContact === this.moveDir && this.vel[1] > 0 && !(this.wallJumpNoSlideTimer > 0 && this.wallContact === this.wallJumpLastSide)) {
 			maxFallSpeed = WALLSLIDE_VEL;
 			this.playerState = "SLIDING";
 			this.animator.playBaseClip("fall");
@@ -268,10 +373,15 @@ export class Player extends GameObject {
 		// PLAYER RUN
 		if (this.moveDir !== 0) {
 			this.facingDir[0] = this.moveDir;
-			// Cancel velocity when changing direction
-			if (this.vel[0] !== 0 && Math.sign(this.vel[0]) !== this.moveDir) this.vel[0] *= 0.8;
+			let acceleration = this.isGrounded ? GROUND_ACC : AIR_ACC;
 
-			const acceleration = this.isGrounded ? GROUND_ACC : AIR_ACC;
+			// Cancel velocity when changing direction (Expept after wall jump)
+			if (this.wallJumpReducedAccTimer <= 0) {
+				if (this.vel[0] !== 0 && Math.sign(this.vel[0]) !== this.moveDir) this.vel[0] = 0;
+			} else {
+				acceleration = AIR_ACC * 0.2;
+			}
+
 			this.vel[0] += this.moveDir * acceleration * deltaTime;
 			this.vel[0] = max(-MAX_SPEED, min(MAX_SPEED, this.vel[0]));
 		} else {
@@ -283,6 +393,8 @@ export class Player extends GameObject {
 				this.vel[0] = min(0, this.vel[0] + deceleration * deltaTime);
 			}
 		}
+
+		this.facingDir[1] = (input.hold.down ? 1 : 0) - (input.hold.up ? 1 : 0);
 	}
 
 	moveAndResolveCollisions(world) {
@@ -292,6 +404,7 @@ export class Player extends GameObject {
 
 	updateAnimation() {
 		this.animator.update();
+		this.effectAnimator.update();
 
 		if (this.playerState !== "GROUNDED") return;
 
@@ -349,11 +462,12 @@ export class Player extends GameObject {
 		this.updateContacts(world);
 		this.updateAnimation();
 		this.updateCamera(input, world);
-		console.log(this.playerState);
+		// console.log(this.playerState);
 	}
 
 	draw(cam) {
 		let flipX = this.facingDir[0] === 1;
 		this.animator.drawFrame(cam, this.pos, flipX);
+		this.effectAnimator.drawFrame(cam, this.pos, flipX);
 	}
 }
